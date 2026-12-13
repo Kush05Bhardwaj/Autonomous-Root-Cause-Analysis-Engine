@@ -1,0 +1,91 @@
+services:
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.104.0
+    command: ["--config=/etc/otel-collector-config.yaml"]
+    volumes:
+      - ./infra/otel-collector-config.yaml:/etc/otel-collector-config.yaml:ro
+      - ./data:/var/lib/arcae
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+      - "8889:8889"
+
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    volumes:
+      - ./infra/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: testbed/Dockerfile
+    environment:
+      SERVICE_NAME: api-gateway
+      DOWNSTREAM_URLS: http://auth:8000/verify,http://order:8000/create
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    ports:
+      - "8001:8000"
+    depends_on: [auth, order, otel-collector]
+
+  auth:
+    build:
+      context: .
+      dockerfile: testbed/Dockerfile
+    environment:
+      SERVICE_NAME: auth
+      DOWNSTREAM_URLS: ""
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    ports:
+      - "8002:8000"
+    depends_on: [otel-collector]
+
+  order:
+    build:
+      context: .
+      dockerfile: testbed/Dockerfile
+    environment:
+      SERVICE_NAME: order
+      DOWNSTREAM_URLS: http://inventory:8000/reserve,http://payment:8000/charge
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    ports:
+      - "8003:8000"
+    depends_on: [inventory, payment, otel-collector]
+
+  inventory:
+    build:
+      context: .
+      dockerfile: testbed/Dockerfile
+    environment:
+      SERVICE_NAME: inventory
+      DOWNSTREAM_URLS: ""
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    ports:
+      - "8004:8000"
+    depends_on: [otel-collector]
+
+  payment:
+    build:
+      context: .
+      dockerfile: testbed/Dockerfile
+    environment:
+      SERVICE_NAME: payment
+      DOWNSTREAM_URLS: ""
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    ports:
+      - "8005:8000"
+    depends_on: [otel-collector]
+
+  arcae-api:
+    build:
+      context: .
+      dockerfile: arcae/Dockerfile
+    environment:
+      ARCAE_DATA_DIR: /app/data
+      PROMETHEUS_URL: http://prometheus:9090
+    volumes:
+      - ./data:/app/data
+    ports:
+      - "8080:8080"
+    depends_on: [prometheus, otel-collector]

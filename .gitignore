@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+
+# Data & ML artifacts
+data/
+*.duckdb
+*.duckdb.wal
+*.parquet
+mlruns/
+mlartifacts/
+*.pt
+
+# Node / Next.js
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+
+# Env & OS
+.env
+.env.local
+.DS_Store
+Thumbs.db

@@ -1,0 +1,15 @@
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: otel-collector
+    static_configs:
+      - targets: ["otel-collector:8889"]
+  - job_name: testbed-services
+    static_configs:
+      - targets:
+          - "api-gateway:8000"
+          - "auth:8000"
+          - "order:8000"
+          - "inventory:8000"
+          - "payment:8000"
