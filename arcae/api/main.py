@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -12,22 +14,53 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from arcae.eval.benchmark import FAULT_TYPES, SERVICES, simulate_episode
+from arcae.ingest.live_loop import LiveTelemetryPoller
 from arcae.rca.ranker import analyze_graph
 from arcae.schemas import RCAResult
 from testbed.chaos.injector import inject_fault
 
-app = FastAPI(title="ARCAE - Autonomous Root Cause Analysis Engine", version="0.1.0")
+_DATA_DIR = Path(os.getenv("ARCAE_DATA_DIR", "data"))
+_PROM_URL = os.getenv("PROMETHEUS_URL", "http://localhost:9090")
+_POLL_INTERVAL_S = float(os.getenv("ARCAE_POLL_INTERVAL_S", "10.0"))
+
+# In-memory state for live dashboard demos; defaults to a simulated sample graph
+_current_graph, _ = simulate_episode("inventory", "latency", seed=1)
+_incidents: list[RCAResult] = [analyze_graph(_current_graph, model="pagerank", top_k=5)]
+_ws_clients: set[WebSocket] = set()
+_poller = LiveTelemetryPoller(_DATA_DIR / "otel-spans.jsonl", _PROM_URL)
+
+
+async def _poll_loop() -> None:
+    global _current_graph
+    while True:
+        live_graph = await asyncio.to_thread(_poller.poll_once)
+        if live_graph is not None and live_graph.number_of_nodes() > 0:
+            _current_graph = live_graph
+            ckpt = _DATA_DIR / "gatv2.pt"
+            model = "gnn" if ckpt.exists() else "pagerank"
+            _incidents.insert(0, analyze_graph(_current_graph, model=model, top_k=5, checkpoint_path=ckpt))
+            await _broadcast_update()
+        await asyncio.sleep(_POLL_INTERVAL_S)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    task = asyncio.create_task(_poll_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+
+app = FastAPI(title="ARCAE - Autonomous Root Cause Analysis Engine", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# In-memory state for live dashboard demos; defaults to a simulated healthy/sample graph
-_current_graph, _ = simulate_episode("inventory", "latency", seed=1)
-_incidents: list[RCAResult] = [analyze_graph(_current_graph, model="pagerank", top_k=5)]
-_ws_clients: set[WebSocket] = set()
 
 
 class AnalyzeRequest(BaseModel):

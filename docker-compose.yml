@@ -84,8 +84,14 @@ services:
     environment:
       ARCAE_DATA_DIR: /app/data
       PROMETHEUS_URL: http://prometheus:9090
+      IN_DOCKER: "1"
     volumes:
       - ./data:/app/data
     ports:
       - "8080:8080"
     depends_on: [prometheus, otel-collector]
+
+  traffic-gen:
+    image: curlimages/curl:8.10.1
+    entrypoint: ["/bin/sh", "-c", "while true; do curl -s http://api-gateway:8000/checkout >/dev/null; sleep 1; done"]
+    depends_on: [api-gateway]

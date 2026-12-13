@@ -62,7 +62,10 @@ def inject_fault(
     """Trigger a fault on a target testbed service and log ground truth."""
     if service not in SERVICE_PORTS and base_url is None:
         raise ValueError(f"Unknown service {service!r}; choose from {list(SERVICE_PORTS)}")
-    url = base_url or f"http://localhost:{SERVICE_PORTS[service]}"
+    default_url = (
+        f"http://{service}:8000" if os.getenv("IN_DOCKER") == "1" else f"http://localhost:{SERVICE_PORTS[service]}"
+    )
+    url = base_url or default_url
     episode_id = str(uuid.uuid4())[:8]
     start_ts = datetime.now(UTC)
     end_ts = start_ts + timedelta(seconds=duration_s)
